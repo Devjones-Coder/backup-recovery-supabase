@@ -1,49 +1,33 @@
 import request from "supertest";
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { createApp } from "../src/app";
 import { loadConfig } from "../src/config/env";
-import type { DatabaseProbe } from "../src/services/health-service";
-
-class FakeProbe implements DatabaseProbe {
-  public shouldFail = false;
-
-  public async check(): Promise<void> {
-    if (this.shouldFail) {
-      throw new Error("postgres://user:secret@example.com/db failed");
-    }
-  }
-}
-
-function setBaseEnv(): void {
-  process.env.PORT = "3000";
-  process.env.API_BEARER_TOKEN = "test-token";
-  process.env.BACKUP_INTERVAL_HOURS = "6";
-  process.env.SOURCE_DATABASE_URL = "postgres://source";
-  process.env.TARGET_DATABASE_URL = "postgres://target";
-  process.env.BACKUPS_DIRECTORY = "./backups";
-  process.env.MAX_BACKUPS = "50";
-  process.env.MAX_LOG_RECORDS = "100";
-  process.env.HEALTH_CHECK_INTERVAL_SECONDS = "60";
-  process.env.MAX_AUTH_FAILURES = "10";
-  process.env.AUTH_BLOCK_HOURS = "24";
-  process.env.WEBHOOK_TIMEOUT_SECONDS = "15";
-  process.env.DUMP_TIMEOUT_MINUTES = "30";
-  process.env.MAX_ATTEMPTS_PER_CYCLE = "2";
-  process.env.RETRY_DELAY_SECONDS = "30";
-  process.env.TRUST_PROXY = "false";
-  process.env.SQLITE_PATH = ":memory:";
-  process.env.NODE_ENV = "test";
-  process.env.APP_VERSION = "1.0.0-test";
-}
+import {
+  createTempDir,
+  FakeProbe,
+  removeTempDir,
+  setBaseEnv,
+  TestProcessRunner
+} from "./helpers";
 
 describe("application", () => {
+  let tempDir = "";
+
   beforeEach(() => {
-    setBaseEnv();
+    tempDir = createTempDir();
+    setBaseEnv(tempDir);
+  });
+
+  afterEach(() => {
+    removeTempDir(tempDir);
   });
 
   it("allows public health endpoint", async () => {
-    const { app, db } = createApp();
+    const { app, db } = createApp({
+      probe: new FakeProbe(),
+      processRunner: new TestProcessRunner()
+    });
 
     const response = await request(app).get("/health");
 
@@ -53,7 +37,10 @@ describe("application", () => {
   });
 
   it("requires valid authentication for protected routes", async () => {
-    const { app, db } = createApp();
+    const { app, db } = createApp({
+      probe: new FakeProbe(),
+      processRunner: new TestProcessRunner()
+    });
 
     const invalidResponse = await request(app).get("/status");
     expect(invalidResponse.status).toBe(401);
@@ -67,7 +54,10 @@ describe("application", () => {
   });
 
   it("blocks IP after 10 invalid attempts", async () => {
-    const { app, db } = createApp();
+    const { app, db } = createApp({
+      probe: new FakeProbe(),
+      processRunner: new TestProcessRunner()
+    });
 
     for (let index = 0; index < 10; index += 1) {
       await request(app).get("/status").set("Authorization", "Bearer wrong");
@@ -81,7 +71,10 @@ describe("application", () => {
 
   it("expires block after the configured period", async () => {
     process.env.AUTH_BLOCK_HOURS = "0";
-    const { app, db } = createApp();
+    const { app, db } = createApp({
+      probe: new FakeProbe(),
+      processRunner: new TestProcessRunner()
+    });
 
     for (let index = 0; index < 10; index += 1) {
       await request(app).get("/status").set("Authorization", "Bearer wrong");
@@ -96,7 +89,10 @@ describe("application", () => {
   });
 
   it("pauses and resumes backup scheduling", async () => {
-    const { app, db } = createApp();
+    const { app, db } = createApp({
+      probe: new FakeProbe(),
+      processRunner: new TestProcessRunner()
+    });
 
     const pauseResponse = await request(app)
       .post("/backup/pause")
@@ -117,7 +113,10 @@ describe("application", () => {
   });
 
   it("returns conflict when a cycle is already running", async () => {
-    const { app, db, services } = createApp();
+    const { app, db, services } = createApp({
+      probe: new FakeProbe(),
+      processRunner: new TestProcessRunner()
+    });
     services.stateService.update({ cycleRunning: true });
 
     const response = await request(app)
@@ -129,7 +128,10 @@ describe("application", () => {
   });
 
   it("keeps only the latest 100 logs", async () => {
-    const { app, db, services } = createApp();
+    const { app, db, services } = createApp({
+      probe: new FakeProbe(),
+      processRunner: new TestProcessRunner()
+    });
 
     for (let index = 0; index < 120; index += 1) {
       services.logger.info({
@@ -151,7 +153,10 @@ describe("application", () => {
 
   it("records healthy and failing health checks", async () => {
     const probe = new FakeProbe();
-    const healthyApp = createApp({ probe });
+    const healthyApp = createApp({
+      probe,
+      processRunner: new TestProcessRunner()
+    });
     await healthyApp.services.healthService.runCheck("source");
 
     const healthyResponse = await request(healthyApp.app)
@@ -162,7 +167,10 @@ describe("application", () => {
     healthyApp.db.close();
 
     probe.shouldFail = true;
-    const failingApp = createApp({ probe });
+    const failingApp = createApp({
+      probe,
+      processRunner: new TestProcessRunner()
+    });
     await failingApp.services.healthService.runCheck("target");
 
     const failingResponse = await request(failingApp.app)
@@ -175,14 +183,15 @@ describe("application", () => {
   });
 
   it("validates required environment variables", () => {
-    setBaseEnv();
     delete process.env.API_BEARER_TOKEN;
-
     expect(() => loadConfig(process.env)).toThrow(/API_BEARER_TOKEN/);
   });
 
   it("recovers interrupted cycles on startup", async () => {
-    const firstApp = createApp();
+    const firstApp = createApp({
+      probe: new FakeProbe(),
+      processRunner: new TestProcessRunner()
+    });
     firstApp.services.stateService.update({
       cycleRunning: true,
       activeCycleStartedAt: new Date().toISOString()
@@ -196,5 +205,25 @@ describe("application", () => {
     expect(response.body.lastCycleResult).toBe("interrupted");
     expect(response.body.cycleRunning).toBe(false);
     firstApp.db.close();
+  });
+
+  it("verifies configurable binary paths during preflight", async () => {
+    process.env.PG_DUMP_PATH = "custom-pg-dump";
+    process.env.PG_RESTORE_PATH = "custom-pg-restore";
+    process.env.PSQL_PATH = "custom-psql";
+    const runner = new TestProcessRunner();
+    const { db, services } = createApp({
+      probe: new FakeProbe(),
+      processRunner: runner
+    });
+
+    await services.preflightService.run();
+
+    expect(runner.calls.map((call) => call.command)).toEqual([
+      "custom-pg-dump",
+      "custom-pg-restore",
+      "custom-psql"
+    ]);
+    db.close();
   });
 });

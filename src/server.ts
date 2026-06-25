@@ -1,12 +1,10 @@
 import http from "node:http";
-import fs from "node:fs";
-import path from "node:path";
 
 import { createApp } from "./app";
 
 async function main(): Promise<void> {
   const { app, config, db, services } = createApp();
-  fs.mkdirSync(path.resolve(config.backupsDirectory), { recursive: true });
+  await services.preflightService.run();
 
   await services.healthService.runCheck("source");
   await services.healthService.runCheck("target");

@@ -42,6 +42,17 @@ export function createSqliteConnection(filePath: string): Database.Database {
       failure_count INTEGER NOT NULL,
       blocked_until TEXT
     );
+
+    CREATE TABLE IF NOT EXISTS backups (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      filename TEXT NOT NULL UNIQUE,
+      size_bytes INTEGER NOT NULL,
+      created_at TEXT NOT NULL,
+      checksum TEXT,
+      status TEXT NOT NULL,
+      validated_at TEXT,
+      restored_at TEXT
+    );
   `);
 
   return db;

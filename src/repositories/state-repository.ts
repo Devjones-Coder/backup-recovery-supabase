@@ -40,6 +40,8 @@ export class StateRepository {
       for (const [key, value] of Object.entries(input)) {
         if (value !== undefined) {
           insert.run(key, JSON.stringify(value));
+        } else {
+          this.db.prepare("DELETE FROM app_state WHERE key = ?").run(key);
         }
       }
     });

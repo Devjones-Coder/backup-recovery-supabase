@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import type { AppConfig } from "../types/app";
+import type { BackupStorageService } from "../services/backup-storage-service";
 import type { HealthService } from "../services/health-service";
 import type { LoggerService } from "../services/logger-service";
 import type { StateService } from "../services/state-service";
@@ -16,6 +17,7 @@ export class MonitoringController {
   public constructor(
     private readonly config: AppConfig,
     private readonly stateService: StateService,
+    private readonly backupStorage: BackupStorageService,
     private readonly healthService: HealthService,
     private readonly logger: LoggerService,
     private readonly scheduler: BackupScheduler,
@@ -50,14 +52,33 @@ export class MonitoringController {
     return {
       mode: state.backupsPaused ? "paused" : "active",
       cycleRunning: state.cycleRunning,
+      currentStage: state.currentStage,
+      currentAttempt: state.currentAttempt,
       lastCycleAt: state.lastCycleAt,
       nextCycleAt: state.nextCycleAt,
       lastCycleResult: state.lastCycleResult,
+      lastDumpFilename: state.lastDumpFilename,
+      lastDumpSizeBytes: state.lastDumpSizeBytes,
+      lastDumpChecksum: state.lastDumpChecksum,
+      lastSuccessfulBackupAt: state.lastSuccessfulBackupAt,
+      lastSuccessfulRestoreAt: state.lastSuccessfulRestoreAt,
+      lastDumpDurationMs: state.lastDumpDurationMs,
+      lastRestoreDurationMs: state.lastRestoreDurationMs,
       lastError: state.lastError,
-      currentBackups: 0,
+      currentBackups: this.backupStorage.countBackups(),
       sourceDatabase: this.healthService.getStatus("source"),
       targetDatabase: this.healthService.getStatus("target")
     };
+  }
+
+  public getBackups() {
+    return this.backupStorage.listBackups(this.config.maxBackups).map((backup) => ({
+      name: backup.filename,
+      sizeBytes: backup.sizeBytes,
+      createdAt: backup.createdAt,
+      checksum: backup.checksum,
+      status: backup.status
+    }));
   }
 
   public getLogs(query: unknown) {

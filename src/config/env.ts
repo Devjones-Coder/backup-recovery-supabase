@@ -15,6 +15,7 @@ const envSchema = z.object({
   BACKUPS_DIRECTORY: z.string().min(1).default("./backups"),
   MAX_BACKUPS: z.coerce.number().int().positive().default(50),
   MAX_LOG_RECORDS: z.coerce.number().int().min(1).max(100).default(100),
+  APP_TIMEZONE: z.string().min(1).default("America/Fortaleza"),
   HEALTH_CHECK_INTERVAL_SECONDS: z.coerce.number().int().positive().default(60),
   MAX_AUTH_FAILURES: z.coerce.number().int().positive().default(10),
   AUTH_BLOCK_HOURS: z.coerce.number().nonnegative().default(24),
@@ -28,6 +29,9 @@ const envSchema = z.object({
     .enum(["true", "false"])
     .default("false")
     .transform((value) => value === "true"),
+  PG_DUMP_PATH: z.string().min(1).default("pg_dump"),
+  PG_RESTORE_PATH: z.string().min(1).default("pg_restore"),
+  PSQL_PATH: z.string().min(1).default("psql"),
   SQLITE_PATH: z.string().default(path.resolve(process.cwd(), "data", "app.db")),
   NODE_ENV: z.string().default("development"),
   APP_VERSION: z.string().default("1.0.0")
@@ -55,6 +59,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     backupsDirectory: values.BACKUPS_DIRECTORY,
     maxBackups: values.MAX_BACKUPS,
     maxLogRecords: values.MAX_LOG_RECORDS,
+    appTimezone: values.APP_TIMEZONE,
     healthCheckIntervalSeconds: values.HEALTH_CHECK_INTERVAL_SECONDS,
     maxAuthFailures: values.MAX_AUTH_FAILURES,
     authBlockHours: values.AUTH_BLOCK_HOURS,
@@ -65,6 +70,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     maxAttemptsPerCycle: values.MAX_ATTEMPTS_PER_CYCLE,
     retryDelaySeconds: values.RETRY_DELAY_SECONDS,
     trustProxy: values.TRUST_PROXY,
+    pgDumpPath: values.PG_DUMP_PATH,
+    pgRestorePath: values.PG_RESTORE_PATH,
+    psqlPath: values.PSQL_PATH,
     sqlitePath: values.SQLITE_PATH,
     nodeEnv: values.NODE_ENV,
     version: values.APP_VERSION

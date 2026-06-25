@@ -9,6 +9,7 @@ export interface AppConfig {
   backupsDirectory: string;
   maxBackups: number;
   maxLogRecords: number;
+  appTimezone: string;
   healthCheckIntervalSeconds: number;
   maxAuthFailures: number;
   authBlockHours: number;
@@ -19,6 +20,9 @@ export interface AppConfig {
   maxAttemptsPerCycle: number;
   retryDelaySeconds: number;
   trustProxy: boolean;
+  pgDumpPath: string;
+  pgRestorePath: string;
+  psqlPath: string;
   sqlitePath: string;
   nodeEnv: string;
   version: string;
@@ -56,10 +60,34 @@ export interface HealthStatus {
 export interface PersistedState {
   backupsPaused: boolean;
   cycleRunning: boolean;
+  currentStage?: string;
+  currentAttempt?: number;
   lastCycleAt?: string;
   lastCycleResult?: string;
   nextCycleAt?: string;
   lastError?: string;
   activeCycleStartedAt?: string;
   activeCycleTrigger?: string;
+  lastDumpFilename?: string;
+  lastDumpSizeBytes?: number;
+  lastDumpChecksum?: string;
+  lastSuccessfulBackupAt?: string;
+  lastSuccessfulRestoreAt?: string;
+  lastDumpDurationMs?: number;
+  lastRestoreDurationMs?: number;
+  lastValidatedDumpAt?: string;
+  backupCount?: number;
+}
+
+export type BackupRecordStatus = "validated" | "restored" | "restore_failed";
+
+export interface BackupRecord {
+  id: number;
+  filename: string;
+  sizeBytes: number;
+  createdAt: string;
+  checksum?: string | null;
+  status: BackupRecordStatus;
+  validatedAt?: string | null;
+  restoredAt?: string | null;
 }

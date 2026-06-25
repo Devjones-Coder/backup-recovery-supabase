@@ -33,6 +33,10 @@ export function createRouter(
     res.json(monitoringController.getErrors());
   });
 
+  router.get("/backups", (_req, res) => {
+    res.json(monitoringController.getBackups());
+  });
+
   router.post("/backup/run", async (_req, res, next) => {
     try {
       const result = await backupController.runManualCycle();
