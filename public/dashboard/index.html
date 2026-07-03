@@ -1,0 +1,245 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Backup Recovery Dashboard</title>
+    <link rel="stylesheet" href="/dashboard/assets/styles.css" />
+  </head>
+  <body>
+    <div class="shell">
+      <aside class="sidebar">
+        <p class="brand-kicker">Backup Recovery</p>
+        <h1 class="brand-title">Painel de operacao do recovery.</h1>
+        <p class="brand-copy">
+          Ajuste a cadencia, confira a janela permitida e acompanhe os ultimos ciclos com o
+          historico preservado.
+        </p>
+
+        <nav class="nav">
+          <button class="nav-button" data-nav="overview" type="button">
+            <strong>Visao geral</strong>
+            <span>Proxima execucao, medias e backups recentes</span>
+          </button>
+          <button class="nav-button" data-nav="settings" type="button">
+            <strong>Configuracoes</strong>
+            <span>Intervalo, retencao, origem e destino</span>
+          </button>
+          <button class="nav-button" data-nav="logs" type="button">
+            <strong>Logs</strong>
+            <span>Eventos mais recentes dos backups</span>
+          </button>
+        </nav>
+
+        <div class="sidebar-footer">
+          <div class="status-pill" id="status-pill" data-mode="active">Carregando status...</div>
+          <button class="ghost-button" id="logout-button" type="button">Sair do painel</button>
+        </div>
+      </aside>
+
+      <main class="main">
+        <section class="panel hero">
+          <div class="hero-headline">
+            <div>
+              <p class="brand-kicker">Console</p>
+              <h2 class="hero-title">Operar com contexto, nao no escuro.</h2>
+              <p class="hero-copy">
+                Este painel le o estado atual do servico, expoe as configuracoes persistidas e
+                mostra se a rotina esta pronta para executar dentro da janela definida.
+              </p>
+            </div>
+            <div class="hero-actions">
+              <button class="primary-button" id="run-backup-button" type="button">Executar backup agora</button>
+              <button class="ghost-button" id="pause-backup-button" type="button">Pausar agenda</button>
+              <button class="ghost-button" id="resume-backup-button" type="button">Retomar agenda</button>
+            </div>
+          </div>
+
+          <div class="hero-grid">
+            <article class="metric-card">
+              <span>Proximo backup</span>
+              <strong id="next-backup-value">--</strong>
+              <p id="next-backup-copy">Aguardando resumo do scheduler.</p>
+            </article>
+            <article class="metric-card">
+              <span>Tempo medio de dump</span>
+              <strong id="average-dump-value">--</strong>
+              <p id="average-dump-copy">Media calculada pelos manifests preservados.</p>
+            </article>
+            <article class="metric-card">
+              <span>Backups retidos</span>
+              <strong id="retention-value">--</strong>
+              <p id="retention-copy">Numero atual dentro da politica de retencao.</p>
+            </article>
+            <article class="metric-card">
+              <span>Janela permitida</span>
+              <strong id="window-value">--</strong>
+              <p id="window-copy">Agendamentos respeitam esta faixa horaria.</p>
+            </article>
+          </div>
+        </section>
+
+        <section class="section-card" data-view="overview">
+          <div class="section-head">
+            <div>
+              <h2>Visao geral operacional</h2>
+              <p>Leitura rapida do scheduler, estado atual e historico recente.</p>
+            </div>
+            <div class="page-actions">
+              <button class="ghost-button" id="refresh-overview-button" type="button">Atualizar visao geral</button>
+            </div>
+          </div>
+
+          <div class="stats-grid">
+            <div class="metric-card">
+              <span>Modo</span>
+              <strong id="mode-value">--</strong>
+              <p id="mode-copy">Aguardando carregamento.</p>
+            </div>
+            <div class="metric-card">
+              <span>Ultimo resultado</span>
+              <strong id="last-result-value">--</strong>
+              <p id="last-result-copy">Resumo do ultimo ciclo conhecido.</p>
+            </div>
+            <div class="metric-card">
+              <span>Ultimo dump</span>
+              <strong id="last-dump-value">--</strong>
+              <p id="last-dump-copy">Arquivo mais recente acompanhado pelo servico.</p>
+            </div>
+            <div class="metric-card">
+              <span>Ultimo restore</span>
+              <strong id="last-restore-value">--</strong>
+              <p id="last-restore-copy">Data do ultimo restore validado.</p>
+            </div>
+          </div>
+
+          <div class="content-grid">
+            <article class="section-card">
+              <div class="section-head">
+                <div>
+                  <h2>Backups recentes</h2>
+                  <p>Arquivos com data e hora no nome, status e manifest associado.</p>
+                </div>
+              </div>
+              <div class="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Arquivo</th>
+                      <th>Criado em</th>
+                      <th>Status</th>
+                      <th>Tamanho</th>
+                      <th>Dump</th>
+                    </tr>
+                  </thead>
+                  <tbody id="backups-table-body"></tbody>
+                </table>
+              </div>
+              <div class="empty-state" id="backups-empty" hidden>Nenhum backup registrado ainda.</div>
+            </article>
+
+            <article class="section-card">
+              <div class="section-head">
+                <div>
+                  <h2>Eventos quentes</h2>
+                  <p>Ultimas mensagens importantes da rotina de backup com atualizacao automatica durante a execucao.</p>
+                </div>
+              </div>
+              <div class="stack" id="recent-events"></div>
+              <div class="empty-state" id="events-empty" hidden>Nenhum evento recente para mostrar.</div>
+            </article>
+          </div>
+        </section>
+
+        <section class="section-card" data-view="settings">
+          <div class="section-head">
+            <div>
+              <h2>Configuracoes persistidas</h2>
+              <p>As alteracoes sao salvas no SQLite local e replanejam o scheduler automaticamente.</p>
+            </div>
+          </div>
+
+          <form id="settings-form" class="stack">
+            <div class="field-grid">
+              <div class="field">
+                <label for="backup-interval-hours">Intervalo entre backups (horas)</label>
+                <input id="backup-interval-hours" name="backupIntervalHours" type="number" min="0.1" step="0.1" required />
+                <small>Define a cadencia base da execucao automatica.</small>
+              </div>
+
+              <div class="field">
+                <label for="max-backups">Backups armazenados</label>
+                <input id="max-backups" name="maxBackups" type="number" min="1" step="1" required />
+                <small>Quando reduzir este valor, o painel ja aplica retencao.</small>
+              </div>
+
+              <div class="field">
+                <label for="source-database-url">Banco de origem</label>
+                <input id="source-database-url" name="sourceDatabaseUrl" type="text" spellcheck="false" required />
+                <small>Banco principal/original que gera o dump.</small>
+              </div>
+
+              <div class="field">
+                <label for="target-database-url">Banco de destino</label>
+                <input id="target-database-url" name="targetDatabaseUrl" type="text" spellcheck="false" required />
+                <small>Banco de contencao/recovery que recebe o restore.</small>
+              </div>
+
+              <div class="field">
+                <label for="backup-window-start">Janela inicial</label>
+                <input id="backup-window-start" name="backupWindowStart" type="time" />
+                <small>Exemplo: 07:00.</small>
+              </div>
+
+              <div class="field">
+                <label for="backup-window-end">Janela final</label>
+                <input id="backup-window-end" name="backupWindowEnd" type="time" />
+                <small>Exemplo: 18:00.</small>
+              </div>
+            </div>
+
+            <p class="hint">
+              Deixe os dois campos de janela em branco para permitir agendamento em qualquer horario.
+            </p>
+
+            <div class="form-actions">
+              <button class="primary-button" type="submit">Salvar configuracoes</button>
+              <button class="ghost-button" id="settings-reset-button" type="button">Recarregar valores</button>
+            </div>
+          </form>
+        </section>
+
+        <section class="section-card" data-view="logs">
+          <div class="section-head">
+            <div>
+              <h2>Logs dos ultimos backups</h2>
+              <p>Entradas recentes vindas da execucao, validacao, retencao e scheduler.</p>
+            </div>
+            <div class="page-actions">
+              <button class="ghost-button" id="refresh-logs-button" type="button">Atualizar logs</button>
+            </div>
+          </div>
+
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Quando</th>
+                  <th>Nivel</th>
+                  <th>Categoria</th>
+                  <th>Mensagem</th>
+                  <th>Duracao</th>
+                </tr>
+              </thead>
+              <tbody id="logs-table-body"></tbody>
+            </table>
+          </div>
+          <div class="empty-state" id="logs-empty" hidden>Nenhum log disponivel.</div>
+        </section>
+      </main>
+    </div>
+
+    <div class="toast" id="toast" aria-live="polite"></div>
+    <script src="/dashboard/assets/app.js" defer></script>
+  </body>
+</html>

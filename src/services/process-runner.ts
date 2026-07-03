@@ -1,6 +1,8 @@
 import { spawn } from "node:child_process";
 
 import { sanitizeErrorMessage } from "../utils/security";
+import type { ProcessTerminator } from "./process-terminator";
+import { ProcessTreeTerminator } from "./process-terminator";
 
 export interface ProcessRunOptions {
   command: string;
@@ -8,6 +10,7 @@ export interface ProcessRunOptions {
   env?: NodeJS.ProcessEnv;
   cwd?: string;
   timeoutMs?: number;
+  killGraceMs?: number;
 }
 
 export interface ProcessRunResult {
@@ -15,6 +18,7 @@ export interface ProcessRunResult {
   stdout: string;
   stderr: string;
   timedOut: boolean;
+  pid?: number;
 }
 
 export interface ProcessRunner {
@@ -22,6 +26,10 @@ export interface ProcessRunner {
 }
 
 export class SpawnProcessRunner implements ProcessRunner {
+  public constructor(
+    private readonly terminator: ProcessTerminator = new ProcessTreeTerminator()
+  ) {}
+
   public async run(options: ProcessRunOptions): Promise<ProcessRunResult> {
     return new Promise((resolve, reject) => {
       const child = spawn(options.command, options.args, {
@@ -31,7 +39,8 @@ export class SpawnProcessRunner implements ProcessRunner {
           ...options.env
         },
         stdio: ["ignore", "pipe", "pipe"],
-        windowsHide: true
+        windowsHide: true,
+        detached: process.platform !== "win32"
       });
 
       let stdout = "";
@@ -39,6 +48,7 @@ export class SpawnProcessRunner implements ProcessRunner {
       let timedOut = false;
       let settled = false;
       let timeout: NodeJS.Timeout | undefined;
+      let graceTimeout: NodeJS.Timeout | undefined;
 
       child.stdout.on("data", (chunk: Buffer | string) => {
         stdout += chunk.toString();
@@ -57,6 +67,9 @@ export class SpawnProcessRunner implements ProcessRunner {
         if (timeout) {
           clearTimeout(timeout);
         }
+        if (graceTimeout) {
+          clearTimeout(graceTimeout);
+        }
 
         reject(new Error(sanitizeErrorMessage(error)));
       });
@@ -70,23 +83,47 @@ export class SpawnProcessRunner implements ProcessRunner {
         if (timeout) {
           clearTimeout(timeout);
         }
+        if (graceTimeout) {
+          clearTimeout(graceTimeout);
+        }
 
         resolve({
           exitCode,
           stdout,
           stderr,
-          timedOut
+          timedOut,
+          pid: child.pid
         });
       });
 
       if (options.timeoutMs) {
-        timeout = setTimeout(() => {
+        timeout = setTimeout(async () => {
           if (settled) {
             return;
           }
 
           timedOut = true;
-          child.kill("SIGKILL");
+          try {
+            if (child.pid) {
+              await this.terminator.terminate(child.pid);
+            }
+          } catch {
+            // Best effort before force termination.
+          }
+
+          graceTimeout = setTimeout(async () => {
+            if (settled) {
+              return;
+            }
+
+            try {
+              if (child.pid) {
+                await this.terminator.forceTerminate(child.pid);
+              }
+            } catch {
+              // The process may already be gone.
+            }
+          }, options.killGraceMs ?? 5000);
         }, options.timeoutMs);
       }
     });

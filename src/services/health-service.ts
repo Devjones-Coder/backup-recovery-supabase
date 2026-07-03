@@ -2,6 +2,7 @@ import { Client } from "pg";
 
 import type { AppConfig, HealthStatus } from "../types/app";
 import type { HealthRepository } from "../repositories/health-repository";
+import type { DatabaseConnectionSettingsService } from "./database-connection-settings-service";
 import type { LoggerService } from "./logger-service";
 import { sanitizeErrorMessage } from "../utils/security";
 import { nowIso } from "../utils/time";
@@ -32,13 +33,16 @@ export class HealthService {
     private readonly config: AppConfig,
     private readonly repository: HealthRepository,
     private readonly logger: LoggerService,
+    private readonly connectionSettings: DatabaseConnectionSettingsService,
     private readonly probe: DatabaseProbe = new PostgresProbe()
   ) {}
 
   public async runCheck(target: "source" | "target"): Promise<HealthStatus> {
     const started = Date.now();
     const connectionString =
-      target === "source" ? this.config.sourceDatabaseUrl : this.config.targetDatabaseUrl;
+      target === "source"
+        ? this.connectionSettings.getSourceDatabaseUrl()
+        : this.connectionSettings.getTargetDatabaseUrl();
 
     try {
       await this.probe.check(connectionString);

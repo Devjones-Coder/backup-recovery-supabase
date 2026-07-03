@@ -1,4 +1,5 @@
 import { sanitizeErrorMessage } from "./security";
+import { BackupOperationError, type BackupErrorCode } from "./backup-errors";
 
 export function truncateOutput(text: string, maxLength = 4000): string {
   if (text.length <= maxLength) {
@@ -41,4 +42,41 @@ export function classifyProcessFailure(command: string, stderr: string, timedOut
   }
 
   return `${command} failed: ${truncateOutput(safeStderr || "Unknown process error")}`;
+}
+
+export function classifyProcessFailureCode(command: string, timedOut: boolean): BackupErrorCode {
+  if (timedOut) {
+    if (command.includes("pg_dump")) {
+      return "DUMP_TIMEOUT";
+    }
+
+    if (command.includes("pg_restore")) {
+      return "RESTORE_TIMEOUT";
+    }
+
+    return "TARGET_VALIDATION_TIMEOUT";
+  }
+
+  if (command.includes("pg_dump")) {
+    return "DUMP_FAILED";
+  }
+
+  if (command.includes("pg_restore")) {
+    return "RESTORE_FAILED";
+  }
+
+  return "TARGET_VALIDATION_FAILED";
+}
+
+export function asBackupOperationError(
+  command: string,
+  stage: string,
+  stderr: string,
+  timedOut: boolean
+): BackupOperationError {
+  return new BackupOperationError(
+    classifyProcessFailureCode(command, timedOut),
+    stage,
+    classifyProcessFailure(command, stderr, timedOut)
+  );
 }

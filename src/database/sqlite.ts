@@ -17,6 +17,11 @@ export function createSqliteConnection(filePath: string): Database.Database {
       value TEXT NOT NULL
     );
 
+    CREATE TABLE IF NOT EXISTS runtime_settings (
+      key TEXT PRIMARY KEY,
+      value TEXT NOT NULL
+    );
+
     CREATE TABLE IF NOT EXISTS logs (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       timestamp TEXT NOT NULL,
@@ -52,6 +57,17 @@ export function createSqliteConnection(filePath: string): Database.Database {
       status TEXT NOT NULL,
       validated_at TEXT,
       restored_at TEXT
+    );
+
+    CREATE TABLE IF NOT EXISTS notifications (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      cycle_id TEXT NOT NULL,
+      event TEXT NOT NULL,
+      timestamp TEXT NOT NULL,
+      delivered INTEGER NOT NULL,
+      attempt_count INTEGER NOT NULL,
+      last_http_status INTEGER,
+      last_error TEXT
     );
   `);
 

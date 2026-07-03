@@ -12,5 +12,5 @@
     "resolveJsonModule": true,
     "types": ["node", "vitest/globals"]
   },
-  "include": ["src/**/*.ts", "tests/**/*.ts", "eslint.config.mjs"]
+  "include": ["src/**/*.ts", "tests/**/*.ts", "eslint.config.mjs", "vitest.config.mts"]
 }

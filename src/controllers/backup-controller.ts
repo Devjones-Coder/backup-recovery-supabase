@@ -4,19 +4,21 @@ import {
   BackupCycleService,
   BackupPausedError
 } from "../services/backup-cycle-service";
+import type { NotificationService } from "../services/notification-service";
 
 export class BackupController {
   public constructor(
     private readonly cycleService: BackupCycleService,
-    private readonly scheduler: BackupScheduler
+    private readonly scheduler: BackupScheduler,
+    private readonly notificationService: NotificationService
   ) {}
 
   public async runManualCycle() {
     try {
-      await this.cycleService.runBackupCycle("manual");
+      const result = await this.cycleService.runBackupCycle("manual");
       return {
         status: 202,
-        body: { message: "Backup cycle executed." }
+        body: { message: "Backup cycle executed.", cycleId: result.cycleId }
       };
     } catch (error) {
       if (error instanceof BackupConflictError || error instanceof BackupPausedError) {
@@ -42,6 +44,13 @@ export class BackupController {
     return {
       message: "Backup cycles resumed.",
       nextCycleAt
+    };
+  }
+
+  public async sendWebhookTest() {
+    await this.notificationService.sendTestNotification();
+    return {
+      message: "Webhook test sent successfully."
     };
   }
 }

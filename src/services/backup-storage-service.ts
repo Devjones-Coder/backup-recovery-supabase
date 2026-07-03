@@ -3,8 +3,10 @@ import path from "node:path";
 import crypto from "node:crypto";
 
 import type { AppConfig, BackupRecord, BackupRecordStatus } from "../types/app";
+import type { BackupManifest } from "../types/backup-validation";
 import type { BackupRepository } from "../repositories/backup-repository";
 import type { LoggerService } from "./logger-service";
+import type { RuntimeSettingsService } from "./runtime-settings-service";
 import { formatTimestampForFilename } from "../utils/timezone";
 import { nowIso } from "../utils/time";
 
@@ -12,7 +14,8 @@ export class BackupStorageService {
   public constructor(
     private readonly config: AppConfig,
     private readonly repository: BackupRepository,
-    private readonly logger: LoggerService
+    private readonly logger: LoggerService,
+    private readonly settingsService: RuntimeSettingsService
   ) {}
 
   public ensureBackupsDirectoryAccessible(): void {
@@ -87,30 +90,83 @@ export class BackupStorageService {
   }
 
   public removeBackupFile(filePath: string): void {
+    const filename = path.basename(filePath);
+
     if (fs.existsSync(filePath)) {
       fs.unlinkSync(filePath);
     }
+
+    const manifestPath = this.getManifestPath(filename);
+    if (fs.existsSync(manifestPath)) {
+      fs.unlinkSync(manifestPath);
+    }
   }
 
-  public listBackups(limit = this.config.maxBackups): BackupRecord[] {
+  public listBackups(limit = this.settingsService.getSettings().maxBackups): BackupRecord[] {
     return this.repository
       .list(limit)
       .filter((record) => fs.existsSync(path.join(this.getDirectoryPath(), record.filename)));
   }
 
-  public countBackups(): number {
-    return this.listBackups(this.config.maxBackups).length;
+  public writeManifest(filename: string, manifest: BackupManifest): string {
+    const manifestPath = this.getManifestPath(filename);
+    fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2));
+    return manifestPath;
   }
 
-  public applyRetention(currentFilename: string): BackupRecord[] {
+  public getManifestPath(filename: string): string {
+    const stem = filename.endsWith(".dump") ? filename.slice(0, -5) : filename;
+    return path.join(this.getDirectoryPath(), `${stem}.manifest.json`);
+  }
+
+  public readManifest(filename: string): BackupManifest | undefined {
+    const manifestPath = this.getManifestPath(filename);
+    if (!fs.existsSync(manifestPath)) {
+      return undefined;
+    }
+
+    return JSON.parse(fs.readFileSync(manifestPath, "utf8")) as BackupManifest;
+  }
+
+  public getAverageDurations(limit = 20): { dumpDurationMs?: number; restoreDurationMs?: number } {
+    const manifests = this.listBackups(limit)
+      .map((backup) => this.readManifest(backup.filename))
+      .filter((manifest): manifest is BackupManifest => Boolean(manifest));
+
+    const dumpDurations = manifests
+      .map((manifest) => manifest.dumpDurationMs)
+      .filter((value): value is number => typeof value === "number");
+    const restoreDurations = manifests
+      .map((manifest) => manifest.restoreDurationMs)
+      .filter((value): value is number => typeof value === "number");
+
+    return {
+      dumpDurationMs: dumpDurations.length > 0 ? Math.round(dumpDurations.reduce((sum, value) => sum + value, 0) / dumpDurations.length) : undefined,
+      restoreDurationMs:
+        restoreDurations.length > 0
+          ? Math.round(restoreDurations.reduce((sum, value) => sum + value, 0) / restoreDurations.length)
+          : undefined
+    };
+  }
+
+  public countBackups(): number {
+    return this.listBackups(this.settingsService.getSettings().maxBackups).length;
+  }
+
+  public applyRetention(currentFilename = ""): BackupRecord[] {
+    const settings = this.settingsService.getSettings();
     const backups = this.listBackups(500).filter((backup) => backup.filename.endsWith(".dump"));
-    const keep = backups.slice(0, this.config.maxBackups);
-    const removable = backups.slice(this.config.maxBackups).filter((backup) => backup.filename !== currentFilename);
+    const keep = backups.slice(0, settings.maxBackups);
+    const removable = backups.slice(settings.maxBackups).filter((backup) => backup.filename !== currentFilename);
 
     for (const backup of removable) {
       const filePath = path.join(this.getDirectoryPath(), backup.filename);
       if (fs.existsSync(filePath)) {
         fs.unlinkSync(filePath);
+      }
+      const manifestPath = this.getManifestPath(backup.filename);
+      if (fs.existsSync(manifestPath)) {
+        fs.unlinkSync(manifestPath);
       }
       this.repository.delete(backup.filename);
       this.logger.info({

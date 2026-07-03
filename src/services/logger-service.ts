@@ -33,13 +33,17 @@ export class LoggerService {
   }
 
   private write(input: LogInput): AppLogRecord {
+    const sanitizedDetails = input.details
+      ? (JSON.parse(maskSensitiveText(JSON.stringify(input.details))) as Record<string, unknown>)
+      : undefined;
+
     const record = this.repository.insert({
       timestamp: nowIso(),
       level: input.level,
       category: input.category,
       message: maskSensitiveText(input.message),
       stage: input.stage,
-      details: input.details,
+      details: sanitizedDetails,
       durationMs: input.durationMs,
       source: input.source
     });

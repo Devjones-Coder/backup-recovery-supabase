@@ -1,16 +1,29 @@
 import { z } from "zod";
 
-import type { AppConfig } from "../types/app";
+import type { AppConfig, NotificationEvent } from "../types/app";
 import type { BackupStorageService } from "../services/backup-storage-service";
 import type { HealthService } from "../services/health-service";
 import type { LoggerService } from "../services/logger-service";
+import type { NotificationService } from "../services/notification-service";
+import type { RuntimeSettingsService } from "../services/runtime-settings-service";
 import type { StateService } from "../services/state-service";
 import type { BackupScheduler } from "../scheduler/backup-scheduler";
+import { maskSensitiveText } from "../utils/security";
 
 const logQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(100).optional(),
   level: z.enum(["info", "warning", "error"]).optional(),
   category: z.string().min(1).optional()
+});
+
+const notificationsQuerySchema = z.object({
+  limit: z.coerce.number().int().min(1).max(100).optional(),
+  event: z.enum(["backup_cycle_failed", "backup_cycle_succeeded", "webhook_test"]).optional(),
+  delivered: z
+    .enum(["true", "false"])
+    .optional()
+    .transform((value) => (value === undefined ? undefined : value === "true")),
+  cycleId: z.string().uuid().optional()
 });
 
 export class MonitoringController {
@@ -19,7 +32,9 @@ export class MonitoringController {
     private readonly stateService: StateService,
     private readonly backupStorage: BackupStorageService,
     private readonly healthService: HealthService,
+    private readonly notificationService: NotificationService,
     private readonly logger: LoggerService,
+    private readonly settingsService: RuntimeSettingsService,
     private readonly scheduler: BackupScheduler,
     private readonly startedAt: number
   ) {}
@@ -49,8 +64,12 @@ export class MonitoringController {
 
   public getStatus() {
     const state = this.stateService.getState();
+    const lastWebhookDelivery = this.notificationService.getLastDelivery();
+    const settings = this.settingsService.getSettings();
+    const durations = this.backupStorage.getAverageDurations(20);
     return {
       mode: state.backupsPaused ? "paused" : "active",
+      cycleId: state.cycleId,
       cycleRunning: state.cycleRunning,
       currentStage: state.currentStage,
       currentAttempt: state.currentAttempt,
@@ -64,21 +83,46 @@ export class MonitoringController {
       lastSuccessfulRestoreAt: state.lastSuccessfulRestoreAt,
       lastDumpDurationMs: state.lastDumpDurationMs,
       lastRestoreDurationMs: state.lastRestoreDurationMs,
+      averageDumpDurationMs: durations.dumpDurationMs,
+      averageRestoreDurationMs: durations.restoreDurationMs,
       lastError: state.lastError,
       currentBackups: this.backupStorage.countBackups(),
+      settings: {
+        ...settings,
+        sourceDatabaseUrl: maskSensitiveText(settings.sourceDatabaseUrl),
+        targetDatabaseUrl: maskSensitiveText(settings.targetDatabaseUrl)
+      },
+      webhookConfigured: this.notificationService.isConfigured(),
+      lastWebhookDelivery: lastWebhookDelivery
+        ? {
+            event: lastWebhookDelivery.event,
+            delivered: lastWebhookDelivery.delivered,
+            timestamp: lastWebhookDelivery.timestamp
+          }
+        : null,
       sourceDatabase: this.healthService.getStatus("source"),
       targetDatabase: this.healthService.getStatus("target")
     };
   }
 
   public getBackups() {
-    return this.backupStorage.listBackups(this.config.maxBackups).map((backup) => ({
+    return this.backupStorage.listBackups(this.settingsService.getSettings().maxBackups).map((backup) => ({
       name: backup.filename,
       sizeBytes: backup.sizeBytes,
       createdAt: backup.createdAt,
       checksum: backup.checksum,
       status: backup.status
     }));
+  }
+
+  public getNotifications(query: unknown) {
+    const parsed = notificationsQuerySchema.parse(query);
+    return this.notificationService.listNotifications({
+      limit: parsed.limit,
+      event: parsed.event as NotificationEvent | undefined,
+      delivered: parsed.delivered,
+      cycleId: parsed.cycleId
+    });
   }
 
   public getLogs(query: unknown) {

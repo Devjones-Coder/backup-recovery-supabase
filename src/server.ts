@@ -6,8 +6,21 @@ async function main(): Promise<void> {
   const { app, config, db, services } = createApp();
   await services.preflightService.run();
 
-  await services.healthService.runCheck("source");
-  await services.healthService.runCheck("target");
+  if (!config.deferStartupChecks) {
+    await services.healthService.runCheck("source");
+    await services.healthService.runCheck("target");
+  } else {
+    services.logger.warning({
+      category: "startup",
+      message: "Startup dependency checks deferred until runtime",
+      stage: "startup",
+      details: {
+        deferStartupChecks: true
+      },
+      source: "server"
+    });
+  }
+
   services.healthService.start();
   services.scheduler.start();
 

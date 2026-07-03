@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Backup Recovery Control</title>
+    <link rel="stylesheet" href="/dashboard/assets/styles.css" />
+  </head>
+  <body>
+    <main class="login-shell">
+      <section class="login-card">
+        <div class="login-hero">
+          <p class="brand-kicker">Recovery Console</p>
+          <h1 class="login-title">Controle visual do cofre de backups.</h1>
+          <p class="login-copy">
+            Entre com a senha definida em ambiente para ajustar janelas de execução, revisar logs
+            e disparar rotinas manuais sem mexer na API por terminal.
+          </p>
+        </div>
+        <div class="login-form-wrap">
+          <p class="brand-kicker">Acesso protegido</p>
+          <h2 class="login-title">Entrar no painel</h2>
+          <p class="login-copy">A autenticação usa cookie assinado e expira automaticamente.</p>
+
+          <form id="login-form">
+            <div class="field">
+              <label for="password">Senha</label>
+              <input id="password" name="password" type="password" autocomplete="current-password" required />
+            </div>
+            <button class="primary-button" type="submit">Abrir dashboard</button>
+            <p class="login-status" id="login-status" aria-live="polite"></p>
+          </form>
+        </div>
+      </section>
+    </main>
+    <script src="/dashboard/assets/login.js" defer></script>
+  </body>
+</html>

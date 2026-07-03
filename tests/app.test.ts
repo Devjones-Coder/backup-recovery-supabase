@@ -1,5 +1,5 @@
 import request from "supertest";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createApp } from "../src/app";
 import { loadConfig } from "../src/config/env";
@@ -20,6 +20,7 @@ describe("application", () => {
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     removeTempDir(tempDir);
   });
 
@@ -89,7 +90,7 @@ describe("application", () => {
   });
 
   it("pauses and resumes backup scheduling", async () => {
-    const { app, db } = createApp({
+    const { app, db, services } = createApp({
       probe: new FakeProbe(),
       processRunner: new TestProcessRunner()
     });
@@ -109,6 +110,7 @@ describe("application", () => {
     expect(pauseResponse.status).toBe(200);
     expect(statusWhilePaused.body.mode).toBe("paused");
     expect(resumeResponse.body.nextCycleAt).toBeTruthy();
+    services.scheduler.stop();
     db.close();
   });
 
@@ -224,6 +226,81 @@ describe("application", () => {
       "custom-pg-restore",
       "custom-psql"
     ]);
+    db.close();
+  });
+
+  it("serves the dashboard login without bearer auth and protects dashboard APIs with session auth", async () => {
+    const { app, db } = createApp({
+      probe: new FakeProbe(),
+      processRunner: new TestProcessRunner()
+    });
+
+    const loginPage = await request(app).get("/dashboard/login");
+    const summaryWithoutSession = await request(app).get("/dashboard/api/summary");
+    const wrongLogin = await request(app).post("/dashboard/api/login").send({ password: "errada" });
+
+    expect(loginPage.status).toBe(200);
+    expect(loginPage.text).toContain("Entrar no painel");
+    expect(summaryWithoutSession.status).toBe(401);
+    expect(wrongLogin.status).toBe(401);
+    db.close();
+  });
+
+  it("authenticates the dashboard and persists scheduler settings inside the allowed window", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-07-03T03:30:00.000Z"));
+
+    const probe = new FakeProbe();
+    const { app, db, services } = createApp({
+      probe,
+      processRunner: new TestProcessRunner()
+    });
+
+    const loginResponse = await request(app).post("/dashboard/api/login").send({
+      password: "d74108520963"
+    });
+
+    const cookie = loginResponse.headers["set-cookie"]?.[0];
+    expect(loginResponse.status).toBe(200);
+    expect(cookie).toContain("dashboard_session=");
+
+    const settingsResponse = await request(app)
+      .put("/dashboard/api/settings")
+      .set("Cookie", cookie)
+      .send({
+        backupIntervalHours: 6,
+        maxBackups: 12,
+        sourceDatabaseUrl: "postgres://source-new-user:source-new-pass@db.example.com:5432/source_runtime",
+        targetDatabaseUrl: "postgres://target-new-user:target-new-pass@db.example.com:5432/target_runtime",
+        backupWindowStart: "07:00",
+        backupWindowEnd: "18:00"
+      });
+
+    expect(settingsResponse.status).toBe(200);
+    expect(settingsResponse.body.settings.backupIntervalHours).toBe(6);
+    expect(settingsResponse.body.settings.maxBackups).toBe(12);
+    expect(settingsResponse.body.settings.sourceDatabaseUrl).toContain("source_runtime");
+    expect(settingsResponse.body.settings.targetDatabaseUrl).toContain("target_runtime");
+    expect(settingsResponse.body.settings.backupWindowStart).toBe("07:00");
+    expect(settingsResponse.body.settings.backupWindowEnd).toBe("18:00");
+    expect(settingsResponse.body.nextCycleAt).toBe("2026-07-03T10:00:00.000Z");
+    expect(services.runtimeSettingsService.getSettings().maxBackups).toBe(12);
+    expect(services.runtimeSettingsService.getSettings().sourceDatabaseUrl).toContain("source_runtime");
+    expect(services.runtimeSettingsService.getSettings().targetDatabaseUrl).toContain("target_runtime");
+
+    await services.healthService.runCheck("source");
+    await services.healthService.runCheck("target");
+    expect(probe.checks.at(-2)).toContain("source_runtime");
+    expect(probe.checks.at(-1)).toContain("target_runtime");
+
+    const summaryResponse = await request(app)
+      .get("/dashboard/api/summary")
+      .set("Cookie", cookie);
+
+    expect(summaryResponse.status).toBe(200);
+    expect(summaryResponse.body.settings.maxBackups).toBe(12);
+    expect(summaryResponse.body.status.nextCycleAt).toBe("2026-07-03T10:00:00.000Z");
+    services.scheduler.stop();
     db.close();
   });
 });

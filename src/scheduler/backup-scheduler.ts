@@ -1,14 +1,17 @@
 import type { AppConfig } from "../types/app";
 import type { BackupCycleService } from "../services/backup-cycle-service";
 import type { LoggerService } from "../services/logger-service";
+import type { RuntimeSettingsService } from "../services/runtime-settings-service";
 import type { StateService } from "../services/state-service";
 import { hoursToMs } from "../utils/time";
+import { alignDateToWindow } from "../utils/schedule";
 
 export class BackupScheduler {
   private timer?: NodeJS.Timeout;
 
   public constructor(
     private readonly config: AppConfig,
+    private readonly settingsService: RuntimeSettingsService,
     private readonly stateService: StateService,
     private readonly cycleService: BackupCycleService,
     private readonly logger: LoggerService
@@ -60,8 +63,27 @@ export class BackupScheduler {
     return this.stateService.getState().nextCycleAt;
   }
 
+  public refreshSchedule(): string | undefined {
+    const state = this.stateService.getState();
+
+    if (state.backupsPaused) {
+      return undefined;
+    }
+
+    const nextCycleAt = this.calculateNextRun();
+    this.scheduleFor(nextCycleAt);
+    return nextCycleAt;
+  }
+
   private calculateNextRun(): string {
-    return new Date(Date.now() + hoursToMs(this.config.backupIntervalHours)).toISOString();
+    const settings = this.settingsService.getSettings();
+    const state = this.stateService.getState();
+    const lastCycleAt = state.lastCycleAt ? new Date(state.lastCycleAt) : undefined;
+    const baseCandidate = lastCycleAt
+      ? new Date(lastCycleAt.getTime() + hoursToMs(settings.backupIntervalHours))
+      : new Date(Date.now() + hoursToMs(settings.backupIntervalHours));
+
+    return alignDateToWindow(baseCandidate, this.config.appTimezone, settings).toISOString();
   }
 
   private scheduleFor(nextCycleAt: string): void {

@@ -12,6 +12,7 @@ export function createErrorMiddleware(config: AppConfig, logger: LoggerService) 
     _next: NextFunction
   ): void {
     const message = sanitizeErrorMessage(error);
+    const statusCode = message === "Webhook URL is not configured" ? 400 : 500;
 
     logger.error({
       category: "api",
@@ -20,8 +21,8 @@ export function createErrorMiddleware(config: AppConfig, logger: LoggerService) 
       source: "error-middleware"
     });
 
-    res.status(500).json({
-      error: "Internal server error",
+    res.status(statusCode).json({
+      error: statusCode === 400 ? message : "Internal server error",
       details: config.nodeEnv === "production" ? undefined : message
     });
   };
