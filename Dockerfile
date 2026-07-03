@@ -19,7 +19,7 @@ RUN npm run build \
 FROM node:22-bookworm-slim AS runtime
 
 RUN apt-get update \
-  && apt-get install -y --no-install-recommends postgresql-client tini \
+  && apt-get install -y --no-install-recommends postgresql-client \
   && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
@@ -34,12 +34,8 @@ COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
 COPY --from=build /app/public ./public
 
-RUN mkdir -p /app/storage/backups /app/storage/data \
-  && chown -R node:node /app
-
-USER node
+RUN mkdir -p /app/storage/backups /app/storage/data
 
 EXPOSE 3000
 
-ENTRYPOINT ["tini", "--"]
 CMD ["node", "dist/server.js"]
