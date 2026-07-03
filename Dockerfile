@@ -38,4 +38,4 @@ RUN mkdir -p /app/storage/backups /app/storage/data
 
 EXPOSE 3000
 
-CMD ["node", "dist/server.js"]
+CMD ["node", "dist/src/server.js"]
